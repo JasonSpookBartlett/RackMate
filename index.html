@@ -1727,7 +1727,9 @@ html,body{background:#050506}
 
 <div class="floorTiming"><div class="floorTime"><span>MATCH TIME</span><b id="matchTimeFloor">00:00:00</b></div><button id="pauseBtn" class="floorPause" type="button" aria-label="Pause match">⏸</button><div class="floorTime"><span>AVG. FRAME TIME</span><b id="avgFrameFloor">00:00</b></div></div><div class="bottom legacyBottom"><button id="undoBtn">↶ UNDO</button><button id="editBtn">⚙ EDIT MATCH SETTINGS</button></div><div id="pauseVeil" class="pauseVeil"><div class="pauseVeilContent"><button type="button" id="bigResumeBtn" class="bigResumeBtn" title="Resume match" aria-label="Resume match"><img src="./assets/icons/play-icon.svg" class="iconImg" alt="" draggable="false"></button><div id="pauseVeilText">MATCH PAUSED</div><div id="pauseVeilSubtext"></div></div></div>
 <div id="toast" class="toast"></div>
-<div id="coinLayer" class="coinLayer"><div class="coinStage"><div id="coinHint" class="coinHint">TOSS</div><div id="coin" class="coin">NZ</div></div></div>
+<div id="movieOverlay" class="movieOverlay"><div class="movieCard"><div class="movieTitle">MATCH MOVIE</div><div id="movieCanvasHost" class="movieHost"></div><div id="movieVideoHost" class="movieHost"></div><div class="movieBarWrap"><div id="movieBar" class="movieBar"></div></div><div id="movieStatus" class="movieStatus"></div><div class="movieBtns"><button id="movieCancel" class="choice" type="button">CANCEL</button></div><div id="movieActions" class="movieBtns" style="display:none"><button id="movieSave" class="choice active" type="button">SAVE</button><button id="movieShare" class="choice" type="button">SHARE</button><button id="movieClose" class="choice" type="button">CLOSE</button></div></div></div>
+
+<div id="coinLayer" class="coinLayer"><div class="coinStage"><div id="coinHint" class="coinHint">TOSS</div><div id="coin" class="coin"><div class="coinBody"><div class="coinFace coinHeads"><span class="coinRim"></span><span class="coinField"><span class="coinEight"><b>8</b></span></span></div><div class="coinFace coinTails"><span class="coinRim"></span><span class="coinField"><span class="coinM"></span></span></div></div></div></div></div>
 <div id="firstBreakOverlay" class="firstBreakOverlay">
   <div class="firstBreakCard">
     <div class="fbTitle">FIRST BREAK</div>
@@ -1759,6 +1761,7 @@ html,body{background:#050506}
     <button class="choice" id="rematchBtn">↶ REMATCH</button>
     <button class="choice active" id="newMatchBtn">▶ NEW MATCH</button>
   </div>
+  <button id="movieBtn" class="movieBtn" type="button" aria-label="Make match movie" title="Make match movie"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="13" width="26" height="22" rx="4" fill="none" stroke="#f2c44d" stroke-width="3"/><path d="M33 21l10-6v18l-10-6z" fill="none" stroke="#f2c44d" stroke-width="3" stroke-linejoin="round"/><path d="M15 19.5v9l8-4.5z" fill="#f2c44d"/></svg><span>MATCH MOVIE</span></button>
   <span id="matchWinCrowdSoundHook" data-sound-hook="SOUND_MATCH_WIN_CROWD" hidden></span>
 </div>
 </section>
@@ -1925,10 +1928,10 @@ html,body{background:#050506}
 
 <div id="modalWrap" class="modalWrap"><div class="modal"><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="modalActions"><button class="choice" id="modalCancel">CANCEL</button><button class="choice active" id="modalSave">SAVE</button></div></div></div>
 <div id="banterBubble" class="banterBubble" role="status" aria-live="polite"></div>
-<div class="version">BETA v3.29</div>
+<div class="version">BETA v3.35</div>
 </div></div></div>
 <script>
-const RACKMATE_VERSION='3.29';
+const RACKMATE_VERSION='3.35';
 function applyRackMateVersion(){
   document.title='RackMate BETA v'+RACKMATE_VERSION;
   document.querySelectorAll('[data-rackmate-version]').forEach(el=>el.textContent=`v${RACKMATE_VERSION}`);
@@ -2023,6 +2026,7 @@ function show(n){
   st.screen=n;
   $('#screenTitle').textContent={setup:'MATCH SETUP',play:'MATCH',winner:'MATCH COMPLETE',help:'HELP'}[n];
   document.body.classList.toggle('playMode',n==='play');
+  if(n!=='play') resetCoinToss();
   document.body.dataset.screen=n;   // v3.24: CSS decides which side buttons exist on each screen from this
   $('#matchTitleBall').style.display=n==='play'?'grid':'none';
   const mtb2=$('#matchTitleBall2'); if(mtb2) mtb2.style.display=n==='play'?'grid':'none';
@@ -2094,6 +2098,7 @@ function sound(kind='score'){
 
 
 let matchClockTimer=null;
+let matchSnaps=[];   // v3.32: one picture per finished frame, for the match movie
 function formatClock(ms,forceHours=true){
   ms=Math.max(0,Math.floor(ms||0));
   const total=Math.floor(ms/1000),h=Math.floor(total/3600),m=Math.floor((total%3600)/60),sec=total%60;
@@ -2101,6 +2106,14 @@ function formatClock(ms,forceHours=true){
   return String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');
 }
 function elapsedMatchMs(){
+  if(!st.matchStartedAt) return 0;
+  // v3.31: the MATCH clock is the real wall-clock time the match took, pauses included. Only the
+  // FRAME clock (elapsedFrameMs) and the average frame time leave paused time out.
+  const end=st.matchEndedAt||Date.now();
+  return Math.max(0,end-st.matchStartedAt);
+}
+// Time actually spent playing = match time minus every pause (used for the 'long match' banter).
+function elapsedActiveMs(){
   if(!st.matchStartedAt) return 0;
   const end=st.matchEndedAt||Date.now();
   const activePause=st.paused&&st.pausedAt ? Math.max(0,end-st.pausedAt) : 0;
@@ -2147,7 +2160,7 @@ function updateMatchClock(){
   if(mt) mt.textContent=formatClock(elapsed,true);
   if(tf) tf.textContent=formatClock(thisFrameMs,false);
   if(lf) lf.textContent=completed?formatClock(st.lastFrameMs,false):'00:00';
-  if(aft) aft.textContent=st.matchStartedAt?formatClock(completed?st.completedFramesMs/avgDivisor:elapsed,false):'00:00';
+  if(aft) aft.textContent=st.matchStartedAt?formatClock(completed?st.completedFramesMs/avgDivisor:thisFrameMs,false):'00:00';
   if(st.screen==='play'){const tmt=$('#matchTimeCentre'); if(tmt) tmt.textContent=formatClock(elapsed,true);}
   updatePauseUI();
 }
@@ -2281,6 +2294,7 @@ function resetMatchClock(){
   if(matchClockTimer){clearInterval(matchClockTimer);matchClockTimer=null;}
   st.matchStartedAt=0;st.matchEndedAt=0;st.frameStartedAt=0;st.finalFrameMs=0;st.completedFramesMs=0;st.lastFrameMs=0;
   st.paused=false;st.pausedAt=0;st.totalPausedMs=0;st.framePausedMs=0;
+  matchSnaps.length=0;
   $('#pauseBtn').classList.remove('show');
   updateMatchClock();
 }
@@ -2797,6 +2811,13 @@ const BANTER={
     "The coin isn’t going to walk over there itself.",
     "Give the shiny circle to the correct human."
   ],
+  invalidLag: [
+    "If ya can't drop the ball in the right place, what hope do we have?",
+    "That's a totally different Post Code, please try again!",
+    "Missed.  And both of you were standing right there!",
+    "That's not a player. Lag winner, please, not the furniture.",
+    "Drop the ball on a player, not the felt."
+  ],
   invalidCoin: [
     "Close enough ain’t good enough, you know that aye!",
     "Nice throw. Wrong target.",
@@ -3122,7 +3143,7 @@ function selectMatchBanter(winner,reason){
   const ls=winner===1?st.score2:st.score1;
   const deficit=maxDeficitFor(winner);
   const big=bigLeadThreshold();
-  const elapsed=elapsedMatchMs();
+  const elapsed=elapsedActiveMs();
   const longThreshold=Math.max(35*60*1000,st.race*5*60*1000);
   if(ls===0) return 'matchWhitewash';
   if(deficit>=big) return Math.random()<.5?'matchComeback':'matchBlewLead';
@@ -3140,7 +3161,7 @@ function selectMatchBanter(winner,reason){
 // entirely — a ball simply sitting in-flow inside a normal slot doesn't need its position synced
 // to anything, which is a smaller, more robust thing than needing to keep that in sync at all.
 function play(){ updateMatchClock();const sw=!!st.displaySwapped;const leftName=sw?st.p2:st.p1,rightName=sw?st.p1:st.p2,leftScore=sw?st.score2:st.score1,rightScore=sw?st.score1:st.score2;$('#p1Name').textContent=leftName;$('#p2Name').textContent=rightName;$('#p1Score').textContent=leftScore;$('#p2Score').textContent=rightScore;$('#raceValue').textContent=st.race;$('#frameValue').textContent=Math.min(st.score1+st.score2+1,st.best)+' OF '+st.best;const tb=$('#matchTitleBall');tb.className='titleBall b'+st.game;tb.textContent=st.game;const tb2=$('#matchTitleBall2');if(tb2){tb2.className='titleBall b'+st.game;tb2.textContent=st.game;}const breakerOnLeft=(st.breaker===1)!==sw;$('#breakerText').textContent='';const cue=$('#breakerCue');const cleanArrowHTML='<span id="breakerArrow" class="breakerArrow" style="visibility:hidden">◀</span>';if(st.justPlay&&st.score1===0&&st.score2===0){cue.className='breaker playerBreakerBall';cue.style.display='none';cue.innerHTML=cleanArrowHTML;}else{cue.className='breaker playerBreakerBall';cue.style.display='';cue.innerHTML=cleanArrowHTML;const targetSlot=breakerOnLeft?$('#p1BreakerSlot'):$('#p2BreakerSlot');if(targetSlot&&cue.parentElement!==targetSlot){cue.style.position='';cue.style.top='';cue.style.left='';cue.style.marginTop='';cue.style.transform='';targetSlot.appendChild(cue);}}const hh=st.score1===st.race-1&&st.score2===st.race-1;const h1=hh?'HILL-HILL MATCH':(st.score1===st.race-1?'ON THE HILL':'');const h2=hh?'HILL-HILL MATCH':(st.score2===st.race-1?'ON THE HILL':'');$('#p1Hill').textContent=sw?h2:h1;$('#p2Hill').textContent=sw?h1:h2;{const lz=$('#leftZone'),rz=$('#rightZone');if(lz)lz.classList.toggle('onHill',!!(sw?h2:h1));if(rz)rz.classList.toggle('onHill',!!(sw?h1:h2));}}
-function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs}}function restore(s){st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
+function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs}}function restore(s){try{matchSnaps.length=Math.min(matchSnaps.length,s.score1+s.score2);}catch(_){}st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1000)}
 function add(p){
   if(st.screen!=='play') return;
@@ -3169,6 +3190,7 @@ function add(p){
   if(st.score1>=st.race || st.score2>=st.race){
     stopMatchClock();
     play();
+    try{captureSnap();}catch(e){}
     finishMatch(p);
     return;
   }
@@ -3182,6 +3204,7 @@ function add(p){
   st.frameStartedAt=Date.now();resetLiveBanterClock();
   st.framePausedMs=0;
   play();
+  try{captureSnap();}catch(e){}
   banter(selectFrameBanter(before,p));
 }
 function removeFrameNow(p){
@@ -3215,6 +3238,7 @@ function remove(p){
   }
 }
 function start(p){
+  resetCoinToss();
   st.justPlay=false;
   const fromOpeningAssignment=st.lagAssign;
   st.lagAssign=false;
@@ -3240,6 +3264,7 @@ function setLagBallLook(el){
   el.innerHTML='<span id="breakerArrow" class="breakerArrow" style="visibility:hidden">◀</span>';
 }
 function beginLagAssignment(){
+  resetCoinToss();
   $('#firstBreakOverlay').classList.remove('show');
   st.justPlay=false;
   st.p1=$('#p1Input').value.trim()||'Player 1';
@@ -3292,10 +3317,11 @@ function finishMatch(p,reason='score'){
   const ws = p===1 ? st.score1 : st.score2;
   const ls = p===1 ? st.score2 : st.score1;
   $('#winnerName').textContent=w;
+  {const mb=$('#movieBtn');if(mb)mb.classList.toggle('has',matchSnaps.length>0);}
   $('#winnerScore').textContent=ws+' - '+ls;
   const finalFrames=ws+ls;
   const finalElapsed=elapsedMatchMs();
-  const finalAft=finalFrames?formatClock(finalElapsed/finalFrames,false):'--:--';
+  const finalAft=finalFrames?formatClock((st.completedFramesMs||0)/finalFrames,false):'--:--';
   $('#winnerMeta').textContent=st.game+'-BALL • RACE TO '+st.race+' • BEST OF '+st.best+' • MT '+formatClock(finalElapsed,true)+' • AFT '+finalAft;
   $('#winnerFrames').textContent=reason==='concede'
     ? 'WINNER BY CONCESSION • '+loser+' CONCEDED'
@@ -3366,7 +3392,23 @@ $('#swapBtn').onclick=()=>{
 };
 
 
+// v3.35: abandoning a match mid coin toss used to leave the coin state behind (coin layer still
+// up, 'already tossed' flag still set), so the NEXT match — even a Lag one — opened on the old
+// coin. This puts the whole coin toss back to its starting state; called whenever a match starts
+// or we return to Setup.
+function resetCoinToss(){
+  try{
+    $('#coinLayer').classList.remove('show');
+    $('#playScreen').classList.remove('coinMode');
+    coinFlipped=false;coinResultSide=null;coinDragging=null;
+    const c=$('#coin');
+    if(c){c.classList.remove('flipping','toT','faceT');c.style.position='';c.style.left='';c.style.top='';c.style.transform='';c.style.zIndex='';c.style.cursor='pointer';}
+    const h=$('#coinHint'); if(h) h.textContent='TOSS';
+  }catch(_){}
+}
+function resetCoinFace(c){c=c||document.getElementById('coin');if(c)c.classList.remove('flipping','toT','faceT');}
 function beginCoinToss(){
+  resetCoinToss();
   $('#firstBreakOverlay').classList.remove('show');
   st.justPlay=false;
   st.p1=$('#p1Input').value.trim()||'Player 1';
@@ -3381,7 +3423,7 @@ function beginCoinToss(){
   $('#coinHint').textContent='TOSS';
 
   const c=$('#coin');
-  c.textContent='NZ';
+  resetCoinFace(c);
   c.classList.remove('flipping');
   c.style.position='';
   c.style.left='';
@@ -3404,6 +3446,7 @@ function endCoinTossToBreaker(p){
 }
 
 function beginJustPlay(){
+  resetCoinToss();
   $('#firstBreakOverlay').classList.remove('show');
   st.p1=$('#p1Input').value.trim()||'Player 1';
   st.p2=$('#p2Input').value.trim()||'Player 2';
@@ -3467,11 +3510,14 @@ breakerCue.addEventListener('pointermove',e=>{
   if(Math.abs(dx)>3 || Math.abs(dy)>3) lagDrag.moved=true;
   if(!lagDrag.moved) return;
 
-  breakerCue.style.position='fixed';
-  breakerCue.style.left=(lagDrag.startLeft+dx)+'px';
-  breakerCue.style.top=(lagDrag.startTop+dy)+'px';
-  breakerCue.style.transform='none';
+  // v3.33 fix: the lag ball's centred position is set by !important stylesheet rules (since v3.18),
+  // and an ordinary inline position/left/top can't beat those — so on the phone the ball stayed
+  // frozen in the middle while you dragged (the drop still registered under your finger, which
+  // made it feel broken). The separate CSS 'translate' property isn't touched by those rules, so
+  // it just slides the ball wherever the finger goes, whatever its starting position.
+  breakerCue.style.translate=dx+'px '+dy+'px';
   breakerCue.style.zIndex='9999';
+  const bs=breakerCue.closest('.playerBreakerSlot'); if(bs) bs.style.zIndex='9999';
 });
 
 function clearBreakerDragInline(){
@@ -3480,7 +3526,9 @@ function clearBreakerDragInline(){
   breakerCue.style.top='';
   breakerCue.style.zIndex='';
   breakerCue.style.transform='';
+  breakerCue.style.translate='';
   breakerCue.style.cursor='grab';
+  document.querySelectorAll('.playerBreakerSlot').forEach(x=>{x.style.zIndex='';});
 }
 
 function finishOpeningBreakerDrag(e){
@@ -3516,6 +3564,7 @@ function finishOpeningBreakerDrag(e){
       setLagBallLook(breakerCue);
       $('#breakerText').textContent='DRAG CUE BALL TO LAG WINNER';
     }
+    banter('invalidLag');
     return;
   }
 
@@ -3983,12 +4032,13 @@ coin.addEventListener('click',e=>{
   $('#coinHint').textContent='TOSS';
   coin.classList.remove('flipping');
   void coin.offsetWidth;
+  coin.classList.toggle('toT',coinResultSide==='TAILS');
   coin.classList.add('flipping');
   coin.style.cursor='default';
 
   setTimeout(()=>{
-    coin.classList.remove('flipping');
-    coin.textContent=coinResultSide==='HEADS'?'H':'T';
+    coin.classList.remove('flipping','toT');
+    coin.classList.toggle('faceT',coinResultSide==='TAILS');
     $('#coinHint').textContent=coinResultSide;
     setTimeout(()=>{
       $('#coinHint').textContent='DRAG COIN TO WINNER';
@@ -4057,7 +4107,7 @@ function finishCoinDrag(e){
 
   coinFlipped=false;
   coinResultSide=null;
-  coin.textContent='NZ';
+  resetCoinFace(coin);
   $('#coinHint').textContent='TOSS';
 
   endCoinTossToBreaker(p);
@@ -4070,6 +4120,177 @@ coin.addEventListener('pointercancel',()=>{
   resetCoinDragVisual();
 });
 // v2.86 development: service worker disabled to eliminate stale-cache/reload interference.
+
+// ===== v3.32 MATCH MOVIE =====
+// At the end of every frame (including the winning one) captureSnap() draws a picture of the
+// live screen onto a canvas — it measures the real on-screen elements, so it always matches the
+// layout — and keeps it as a JPEG. On the winner screen the movie button plays those pictures
+// back as a slideshow, recorded to a video file with the browser's MediaRecorder.
+const SNAP_W=1432,SNAP_H=660;
+const snapAssets={};
+function loadSnapAsset(key,src){if(!src)return;const im=new Image();im.onload=()=>{snapAssets[key]=im;};im.src=src;}
+function preloadSnapAssets(){
+  try{
+    loadSnapAsset('bg','./assets/bg-bar.webp');
+    const t=document.querySelector('#tableLayer img'); if(t) loadSnapAsset('table',t.src);
+    const m=document.querySelector('#makersMark'); if(m) loadSnapAsset('mark',m.src);
+    const b=document.querySelector('#brandLockup img'); if(b) loadSnapAsset('icon',b.src);
+  }catch(_){}
+}
+function snapText(ctx,txt,x,y,font,fill,opt){
+  opt=opt||{};ctx.save();ctx.font=font;ctx.textAlign='center';ctx.textBaseline='middle';
+  try{ctx.letterSpacing=opt.ls||'0px';}catch(_){}
+  if(opt.glow){ctx.shadowColor=opt.glow;ctx.shadowBlur=opt.blur||10;}
+  if(opt.stroke){ctx.lineWidth=opt.sw||1;ctx.strokeStyle=opt.stroke;ctx.strokeText(txt,x,y);}
+  ctx.globalAlpha=opt.alpha==null?1:opt.alpha;ctx.fillStyle=fill;ctx.fillText(txt,x,y);ctx.restore();
+}
+function snapBall(ctx,cx,cy,r,eight){
+  ctx.save();ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=r*.5;ctx.shadowOffsetY=r*.15;
+  const g=ctx.createRadialGradient(cx-r*.3,cy-r*.35,r*.1,cx,cy,r);
+  if(eight){g.addColorStop(0,'#555');g.addColorStop(.5,'#111');g.addColorStop(1,'#000');}
+  else{g.addColorStop(0,'#fff');g.addColorStop(.4,'#f7f7f2');g.addColorStop(.75,'#d7d8d5');g.addColorStop(1,'#aeb0ad');}
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();ctx.restore();
+  if(eight){ctx.save();ctx.fillStyle='#f4f4f0';ctx.beginPath();ctx.arc(cx,cy,r*.45,0,Math.PI*2);ctx.fill();ctx.restore();
+    snapText(ctx,'8',cx,cy+r*.04,'900 '+(r*.62)+'px Arial,Helvetica,sans-serif','#111');}
+}
+function drawBackdrop(ctx,k,A,withBrand){
+  const W=SNAP_W,H=SNAP_H;
+  ctx.fillStyle='#050403';ctx.fillRect(0,0,W,H);
+  if(snapAssets.bg) ctx.drawImage(snapAssets.bg,0,0,W,H);
+  const tl=document.querySelector('#tableLayer img');
+  if(snapAssets.table&&tl){const r=tl.getBoundingClientRect();ctx.drawImage(snapAssets.table,(r.left-A.left)*k,(r.top-A.top)*k,r.width*k,r.height*k);}
+  const mm=document.querySelector('#makersMark');
+  if(snapAssets.mark&&mm){const r=mm.getBoundingClientRect();if(r.width)ctx.drawImage(snapAssets.mark,(r.left-A.left)*k,(r.top-A.top)*k,r.width*k,r.height*k);}
+  if(withBrand){
+    const bi=document.querySelector('#brandLockup img');
+    if(snapAssets.icon&&bi){const r=bi.getBoundingClientRect();if(r.width){
+      ctx.save();const x=(r.left-A.left)*k,y=(r.top-A.top)*k,w=r.width*k;ctx.beginPath();
+      if(ctx.roundRect)ctx.roundRect(x,y,w,w,w*.21);else ctx.rect(x,y,w,w);ctx.clip();ctx.drawImage(snapAssets.icon,x,y,w,w);ctx.restore();}}
+    const bn=document.querySelector('#brandLockup .bl-name');
+    if(bn){const r=bn.getBoundingClientRect();const fs=parseFloat(getComputedStyle(bn).fontSize)*k;
+      ctx.save();ctx.font='800 '+fs+'px Arial,Helvetica,sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
+      ctx.shadowColor='rgba(0,0,0,.8)';ctx.shadowBlur=6*k;const y=(r.top+r.height/2-A.top)*k;let x=(r.left-A.left)*k;
+      ctx.fillStyle='#f3f3f3';ctx.fillText('Rack',x,y);x+=ctx.measureText('Rack').width;ctx.fillStyle='#e5b548';ctx.fillText('Mate',x,y);ctx.restore();}
+  }
+}
+function captureSnap(){
+  const app=document.querySelector('.app'); if(!app) return;
+  const A=app.getBoundingClientRect(); if(!A.width) return;
+  const k=SNAP_W/A.width;
+  const cv=document.createElement('canvas');cv.width=SNAP_W;cv.height=SNAP_H;const ctx=cv.getContext('2d');
+  drawBackdrop(ctx,k,A,true);
+  const cx=r=>(r.left+r.width/2-A.left)*k, cy=r=>(r.top+r.height/2-A.top)*k;
+  // title: MATCH with an 8 ball each side
+  const ti=document.querySelector('#screenTitle');
+  if(ti){const r=ti.getBoundingClientRect(),cs=getComputedStyle(ti);
+    snapText(ctx,ti.textContent,cx(r),cy(r),'900 '+(parseFloat(cs.fontSize)*k)+'px Arial,Helvetica,sans-serif','#eee',{ls:(parseFloat(cs.letterSpacing)||0)*k+'px',glow:'rgba(0,0,0,.7)',blur:8*k});}
+  ['#matchTitleBall','#matchTitleBall2'].forEach(id=>{const e=document.querySelector(id);if(!e)return;const r=e.getBoundingClientRect();if(r.width)snapBall(ctx,cx(r),cy(r),r.width/2*k,true);});
+  // centre strip
+  const cs=document.querySelector('.centreStack');
+  if(cs){const r=cs.getBoundingClientRect();ctx.save();ctx.fillStyle='rgba(4,6,6,.82)';ctx.beginPath();
+    if(ctx.roundRect)ctx.roundRect((r.left-A.left)*k,(r.top-A.top)*k,r.width*k,r.height*k,14*k);else ctx.rect((r.left-A.left)*k,(r.top-A.top)*k,r.width*k,r.height*k);ctx.fill();ctx.restore();
+    cs.querySelectorAll('.centreLabel,.centreItem b').forEach(e=>{const rr=e.getBoundingClientRect(),c=getComputedStyle(e);if(!rr.width)return;
+      const isB=e.tagName==='B';
+      snapText(ctx,e.textContent,cx(rr),cy(rr),(isB?'900 ':'800 ')+(parseFloat(c.fontSize)*k)+'px Arial,Helvetica,sans-serif',isB?'#fff':'#eee',{ls:isB?'0px':(parseFloat(c.letterSpacing)||0)*k+'px',glow:'rgba(0,0,0,.7)',blur:5*k});});}
+  // player zones: HILL label (behind), name + underline, score, breaker ball
+  [['#leftZone','#p1Name','#p1Score','255,60,60'],['#rightZone','#p2Name','#p2Score','40,130,255']].forEach(([zs,ns,ss,rgb])=>{
+    const z=document.querySelector(zs),n=document.querySelector(ns),sc=document.querySelector(ss);if(!z||!n||!sc)return;
+    const zr=z.getBoundingClientRect();
+    if(z.classList.contains('onHill')){
+      const fs=Math.min(.135*A.width,.25*A.height)*k;
+      snapText(ctx,'HILL',cx(zr),(zr.top+zr.height*.46-A.top)*k,'900 '+fs+'px Arial,Helvetica,sans-serif','#f2c44d',{alpha:.62,ls:(fs*.04)+'px',glow:'rgba(242,196,77,.85)',blur:30*k});}
+    const nr=n.getBoundingClientRect(),nc=getComputedStyle(n);
+    ctx.save();ctx.strokeStyle='rgba('+rgb+',.55)';ctx.lineWidth=2*k;ctx.beginPath();ctx.moveTo((nr.left-A.left)*k,(nr.bottom-A.top)*k-k);ctx.lineTo((nr.right-A.left)*k,(nr.bottom-A.top)*k-k);ctx.stroke();ctx.restore();
+    snapText(ctx,n.textContent,cx(nr),(nr.top+(nr.height-parseFloat(nc.paddingBottom))/2-A.top)*k,'900 '+(parseFloat(nc.fontSize)*k)+'px Arial,Helvetica,sans-serif','#fff',{stroke:'rgb('+rgb+')',sw:.6*k,glow:'rgba('+rgb+',.8)',blur:12*k});
+    const sr=sc.getBoundingClientRect(),scs=getComputedStyle(sc);
+    snapText(ctx,sc.textContent,cx(sr),cy(sr),'900 '+(parseFloat(scs.fontSize)*k)+'px Arial,Helvetica,sans-serif','#fff',{stroke:'rgb('+rgb+')',sw:1*k,glow:'rgba('+rgb+',.95)',blur:22*k});
+  });
+  const cue=document.querySelector('#breakerCue');
+  if(cue&&cue.style.display!=='none'&&cue.closest('.playerBreakerSlot')){const r=cue.getBoundingClientRect();if(r.width)snapBall(ctx,cx(r),cy(r),r.width/2*k,false);}
+  matchSnaps.push({url:cv.toDataURL('image/jpeg',.9)});
+}
+function loadSnapImage(url){return new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=url;});}
+function drawClosingCard(ctx){
+  const app=document.querySelector('.app'),A=app.getBoundingClientRect(),k=SNAP_W/A.width;
+  drawBackdrop(ctx,k,A,true);
+  const mid=SNAP_W/2,u=SNAP_H/100,F='Arial,Helvetica,sans-serif';
+  snapText(ctx,'★ WINNER! ★',mid,17*u,'900 '+(9*u)+'px '+F,'#f2c44d',{glow:'rgba(242,196,77,.7)',blur:20});
+  const name=($('#winnerName')||{}).textContent||'';
+  ctx.save();ctx.font='900 '+(7.6*u)+'px '+F;const w=ctx.measureText(name).width+4*u;ctx.fillStyle='rgba(8,14,14,.92)';ctx.strokeStyle='#e5484d';ctx.lineWidth=2;
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(mid-w/2,26*u,w,10*u,2*u):ctx.rect(mid-w/2,26*u,w,10*u);ctx.fill();ctx.stroke();ctx.restore();
+  snapText(ctx,name,mid,31.2*u,'900 '+(7.6*u)+'px '+F,'#fff');
+  snapText(ctx,($('#winnerScore')||{}).textContent||'',mid,47*u,'900 '+(9*u)+'px '+F,'#f2c44d',{ls:(u)+'px'});
+  snapBall(ctx,mid,63*u,5.5*u,true);
+  snapText(ctx,($('#winnerMeta')||{}).textContent||'',mid,76*u,'800 '+(2.9*u)+'px '+F,'#fff');
+  snapText(ctx,($('#winnerFrames')||{}).textContent||'',mid,81.5*u,'800 '+(2.9*u)+'px '+F,'#fff');
+}
+let movieBusy=false;
+async function makeMovie(){
+  if(movieBusy) return;
+  if(!matchSnaps.length){toast('No frame pictures were taken for this match.');return;}
+  movieBusy=true;
+  const ov=$('#movieOverlay'),cvHost=$('#movieCanvasHost'),status=$('#movieStatus'),bar=$('#movieBar'),actions=$('#movieActions'),vidHost=$('#movieVideoHost');
+  vidHost.innerHTML='';actions.style.display='none';cvHost.style.display='block';$('#movieCancel').style.display='';
+  ov.classList.add('show');status.textContent='Getting the frames ready…';bar.style.width='0%';
+  const cv=document.createElement('canvas');cv.width=SNAP_W;cv.height=SNAP_H;cvHost.innerHTML='';cvHost.appendChild(cv);
+  const ctx=cv.getContext('2d');
+  const imgs=(await Promise.all(matchSnaps.map(m=>loadSnapImage(m.url)))).filter(Boolean);
+  const closing=document.createElement('canvas');closing.width=SNAP_W;closing.height=SNAP_H;drawClosingCard(closing.getContext('2d'));
+  const slides=imgs.concat([closing]);
+  const n=imgs.length;
+  const base=window.__rmMovieFrameMs||(n<=14?2500:(n<=24?2000:1500));
+  const durs=slides.map((_,i)=>i===slides.length-1?Math.max(base*1.6,base+1000):base);
+  const total=durs.reduce((a,b)=>a+b,0),FADE=Math.min(350,base/4);
+  let rec=null,chunks=[],cancelled=false,mime='';
+  if(window.MediaRecorder&&cv.captureStream){
+    mime=['video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>{try{return MediaRecorder.isTypeSupported(t);}catch(_){return false;}})||'';
+    try{rec=new MediaRecorder(cv.captureStream(30),mime?{mimeType:mime,videoBitsPerSecond:4000000}:{videoBitsPerSecond:4000000});}catch(_){rec=null;}
+  }
+  let wake=null;try{if(navigator.wakeLock) wake=await navigator.wakeLock.request('screen');}catch(_){}
+  if(rec){rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};rec.start(200);}
+  $('#movieCancel').onclick=()=>{cancelled=true;};
+  status.textContent=rec?'Making your match movie… keep this screen open':'Playing your match movie (this browser can\'t save video)';
+  const t0=performance.now();
+  await new Promise(done=>{
+    const tick=()=>{
+      const t=performance.now()-t0;
+      if(cancelled||t>=total){done();return;}
+      let acc=0,i=0;while(i<slides.length-1&&t>=acc+durs[i]){acc+=durs[i];i++;}
+      const into=t-acc;
+      ctx.drawImage(slides[i],0,0,SNAP_W,SNAP_H);
+      if(i>0&&into<FADE){ctx.globalAlpha=1-into/FADE;ctx.drawImage(slides[i-1],0,0,SNAP_W,SNAP_H);ctx.globalAlpha=1;}
+      bar.style.width=(t/total*100).toFixed(1)+'%';
+      status.textContent=(rec?'Making your match movie… ':'Playing… ')+Math.ceil((total-t)/1000)+'s left';
+      requestAnimationFrame(tick);
+    };tick();
+  });
+  try{if(wake)wake.release();}catch(_){}
+  if(!rec){ctx.drawImage(slides[slides.length-1],0,0);movieBusy=false;status.textContent='Done. (Video saving isn\'t available in this browser.)';$('#movieCancel').textContent='CLOSE';$('#movieCancel').onclick=()=>{ov.classList.remove('show');$('#movieCancel').textContent='CANCEL';};return;}
+  const blob=await new Promise(res=>{rec.onstop=()=>res(new Blob(chunks,{type:(rec.mimeType||mime||'video/webm').split(';')[0]}));try{rec.stop();}catch(_){res(null);}});
+  movieBusy=false;
+  if(cancelled||!blob||!blob.size){ov.classList.remove('show');return;}
+  const ext=blob.type.indexOf('mp4')>-1?'mp4':'webm';
+  const url=URL.createObjectURL(blob);
+  const fname='RackMate_'+((st.p1||'P1')+'_v_'+(st.p2||'P2')).replace(/[^A-Za-z0-9_]+/g,'')+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
+  cvHost.style.display='none';$('#movieCancel').style.display='none';
+  vidHost.innerHTML='<video controls autoplay playsinline loop src="'+url+'"></video>';
+  status.textContent='Your match movie is ready.';bar.style.width='100%';actions.style.display='flex';
+  $('#movieSave').onclick=()=>{const a=document.createElement('a');a.href=url;a.download=fname;document.body.appendChild(a);a.click();a.remove();};
+  const sh=$('#movieShare');
+  const file=new File([blob],fname,{type:blob.type});
+  const canShare=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+  sh.style.display=canShare?'':'none';
+  sh.onclick=()=>{navigator.share({files:[file],title:'RackMate match'}).catch(()=>{});};
+  $('#movieClose').onclick=()=>{ov.classList.remove('show');vidHost.innerHTML='';setTimeout(()=>URL.revokeObjectURL(url),60000);};
+}
+(function(){
+  // The overlay and button live in HTML inside hidden screen sections; move them out to where they can show.
+  const ovl=$('#movieOverlay'); if(ovl) document.body.appendChild(ovl);
+  const b=$('#movieBtn'); if(b){ const ap=document.querySelector('.app'); if(ap) ap.appendChild(b); b.onclick=makeMovie; }
+  preloadSnapAssets();
+})();
+window.__rmSnaps=()=>matchSnaps;
+// ===== end v3.32 MATCH MOVIE =====
 applyDefaultMatchSetup();show('setup');
 })();
 
@@ -5525,4 +5746,57 @@ body[data-screen="help"] .header .title{display:none!important}
   animation:rmHillGlow 2.4s ease-in-out infinite;
 }
 @keyframes rmHillGlow{0%,100%{opacity:.5}50%{opacity:.72}}
+</style>
+
+<style id="rackmate-v330-real-coin">
+/* v3.30 — the toss coin is now a proper two-sided gold coin: milled rim, raised inner ring,
+   engraved 8-ball on HEADS and the RackMate M on TAILS. It flips in 3D and lands on the face the
+   toss actually chose, with a soft shadow on the felt that shrinks as the coin rises. */
+.coin{width:clamp(105px,13cqh,150px)!important;height:clamp(105px,13cqh,150px)!important;border:0!important;background:none!important;box-shadow:none!important;
+  display:block!important;position:relative;font-size:0!important;color:transparent!important;margin-top:6px}
+.coin::after{content:"";position:absolute;left:50%;bottom:-14%;width:86%;height:14%;border-radius:50%;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,.7),rgba(0,0,0,0) 70%);transform:translateX(-50%);opacity:.55;z-index:-1;pointer-events:none}
+.coin.flipping::after{animation:coinShadowFlip 3s cubic-bezier(.18,.72,.2,1)}
+.coin.flipping{animation:none!important}
+.coinBody{position:absolute;inset:0;transform-style:preserve-3d;transform:perspective(900px) rotateX(0deg)}
+.coin.faceT .coinBody{transform:perspective(900px) rotateX(180deg)}
+.coin.flipping .coinBody{animation:coinSpinH 3s cubic-bezier(.18,.72,.2,1)}
+.coin.flipping.toT .coinBody{animation:coinSpinT 3s cubic-bezier(.18,.72,.2,1)}
+.coinFace{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  background:radial-gradient(circle at 34% 26%,#fff6c8 0,#f4cf63 30%,#d29a22 62%,#8a5a0a 100%);
+  box-shadow:0 6px 14px rgba(0,0,0,.5),inset 0 0 0 1px #fff0a8,inset 0 -3px 6px rgba(90,50,0,.55),inset 0 3px 5px rgba(255,255,255,.55)}
+.coinTails{transform:rotateX(180deg)}
+.coinRim{position:absolute;inset:0;border-radius:50%;
+  background:repeating-conic-gradient(from 0deg,#b8821a 0 3deg,#ffe58a 3deg 6deg);
+  -webkit-mask:radial-gradient(circle,transparent 0,transparent 86%,#000 87%);mask:radial-gradient(circle,transparent 0,transparent 86%,#000 87%);opacity:.9}
+.coinField{position:absolute;inset:12%;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 36% 28%,#ffe9a0 0,#efc153 40%,#c58d1c 80%,#9a6a10 100%);
+  box-shadow:inset 0 0 0 2px rgba(122,77,8,.55),inset 0 2px 4px rgba(90,50,0,.5),0 1px 0 rgba(255,240,170,.9)}
+.coinEight{width:56%;height:56%;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 36% 30%,#7a5410,#4a3006);box-shadow:0 1px 0 rgba(255,240,170,.85),inset 0 2px 3px rgba(0,0,0,.6)}
+.coinEight b{width:50%;height:50%;border-radius:50%;background:#f3d98a;color:#4a3006;display:grid;place-items:center;
+  font:900 clamp(10px,2.2cqh,19px)/1 Arial,Helvetica,sans-serif}
+.coinM{width:68%;height:68%;background:#6b4509;filter:drop-shadow(0 1px 0 rgba(255,240,170,.9));
+  -webkit-mask:url("./assets/makers-mark.svg") center/contain no-repeat;mask:url("./assets/makers-mark.svg") center/contain no-repeat}
+@keyframes coinSpinH{0%{transform:perspective(900px) translateY(0px) rotateX(0deg) rotateZ(0deg) scale(1)}8%{transform:perspective(900px) translateY(-18px) rotateX(360deg) rotateZ(18deg) scale(.96,1.04)}18%{transform:perspective(900px) translateY(-42px) rotateX(900deg) rotateZ(-12deg) scale(1.03,.97)}32%{transform:perspective(900px) translateY(-58px) rotateX(1620deg) rotateZ(20deg) scale(.94,1.06)}48%{transform:perspective(900px) translateY(-62px) rotateX(2520deg) rotateZ(-16deg) scale(1.02,.98)}64%{transform:perspective(900px) translateY(-48px) rotateX(3420deg) rotateZ(12deg) scale(.95,1.05)}78%{transform:perspective(900px) translateY(-27px) rotateX(4140deg) rotateZ(-8deg) scale(1.02,.98)}90%{transform:perspective(900px) translateY(-9px) rotateX(4680deg) rotateZ(5deg) scale(.97,1.03)}96%{transform:perspective(900px) translateY(2px) rotateX(4860deg) rotateZ(-2deg) scale(1.04,.96)}100%{transform:perspective(900px) translateY(0px) rotateX(5040deg) rotateZ(0deg) scale(1)}}@keyframes coinSpinT{0%{transform:perspective(900px) translateY(0px) rotateX(0deg) rotateZ(0deg) scale(1)}8%{transform:perspective(900px) translateY(-18px) rotateX(373deg) rotateZ(18deg) scale(.96,1.04)}18%{transform:perspective(900px) translateY(-42px) rotateX(932deg) rotateZ(-12deg) scale(1.03,.97)}32%{transform:perspective(900px) translateY(-58px) rotateX(1678deg) rotateZ(20deg) scale(.94,1.06)}48%{transform:perspective(900px) translateY(-62px) rotateX(2610deg) rotateZ(-16deg) scale(1.02,.98)}64%{transform:perspective(900px) translateY(-48px) rotateX(3542deg) rotateZ(12deg) scale(.95,1.05)}78%{transform:perspective(900px) translateY(-27px) rotateX(4288deg) rotateZ(-8deg) scale(1.02,.98)}90%{transform:perspective(900px) translateY(-9px) rotateX(4847deg) rotateZ(5deg) scale(.97,1.03)}96%{transform:perspective(900px) translateY(2px) rotateX(5034deg) rotateZ(-2deg) scale(1.04,.96)}100%{transform:perspective(900px) translateY(0px) rotateX(5220deg) rotateZ(0deg) scale(1)}}@keyframes coinShadowFlip{0%,100%{transform:translateX(-50%) scale(1);opacity:.55}32%,64%{transform:translateX(-50%) scale(.62);opacity:.22}48%{transform:translateX(-50%) scale(.52);opacity:.16}}
+</style>
+
+<style id="rackmate-v332-match-movie">
+/* v3.32 — match movie button (winner screen, bottom-right of the table) and the movie window. */
+.movieBtn{display:none;position:absolute;z-index:30;right:17.2%;bottom:16.4%;width:min(7.4cqw,15cqh);height:min(7.4cqw,15cqh);border-radius:50%;
+  border:2px solid #f2c44d;background:rgba(0,0,0,.5);box-shadow:0 0 12px rgba(242,196,77,.35),0 4px 12px rgba(0,0,0,.5);
+  flex-direction:column;align-items:center;justify-content:center;gap:.2cqh;padding:0;cursor:pointer;color:#f2c44d;font-family:Arial,Helvetica,sans-serif}
+.movieBtn svg{width:46%;height:46%}
+.movieBtn span{font-size:min(.95cqw,1.9cqh);font-weight:900;letter-spacing:.08em;line-height:1}
+body[data-screen="winner"] .movieBtn.has{display:flex}
+.movieOverlay{position:fixed;inset:0;z-index:9900;background:rgba(0,0,0,.95);display:none;align-items:center;justify-content:center}
+.movieOverlay.show{display:flex}
+.movieCard{width:min(92vw,150vh);max-height:96vh;display:flex;flex-direction:column;align-items:center;gap:1.4vh;color:#fff;font-family:Arial,Helvetica,sans-serif}
+.movieTitle{font-weight:900;letter-spacing:.14em;color:#f2c44d;font-size:min(2.6vw,5vh)}
+.movieHost{width:100%}
+.movieHost canvas,.movieHost video{width:100%;max-height:68vh;border-radius:10px;border:2px solid rgba(242,196,77,.55);box-shadow:0 0 30px rgba(0,0,0,.7);background:#000;object-fit:contain}
+.movieBarWrap{width:100%;height:.9vh;background:rgba(255,255,255,.15);border-radius:5px;overflow:hidden}
+.movieBar{height:100%;width:0;background:#f2c44d}
+.movieStatus{font-size:min(1.9vw,3.6vh);font-weight:700}
+.movieBtns{display:flex;gap:2vw}
 </style>
