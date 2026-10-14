@@ -1928,10 +1928,10 @@ html,body{background:#050506}
 
 <div id="modalWrap" class="modalWrap"><div class="modal"><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="modalActions"><button class="choice" id="modalCancel">CANCEL</button><button class="choice active" id="modalSave">SAVE</button></div></div></div>
 <div id="banterBubble" class="banterBubble" role="status" aria-live="polite"></div>
-<div class="version">BETA v3.35</div>
+<div class="version">BETA v3.36</div>
 </div></div></div>
 <script>
-const RACKMATE_VERSION='3.35';
+const RACKMATE_VERSION='3.36';
 function applyRackMateVersion(){
   document.title='RackMate BETA v'+RACKMATE_VERSION;
   document.querySelectorAll('[data-rackmate-version]').forEach(el=>el.textContent=`v${RACKMATE_VERSION}`);
@@ -2294,7 +2294,7 @@ function resetMatchClock(){
   if(matchClockTimer){clearInterval(matchClockTimer);matchClockTimer=null;}
   st.matchStartedAt=0;st.matchEndedAt=0;st.frameStartedAt=0;st.finalFrameMs=0;st.completedFramesMs=0;st.lastFrameMs=0;
   st.paused=false;st.pausedAt=0;st.totalPausedMs=0;st.framePausedMs=0;
-  matchSnaps.length=0;
+  matchSnaps.length=0;currentMatchId=0;finishInfo=null;
   $('#pauseBtn').classList.remove('show');
   updateMatchClock();
 }
@@ -3161,7 +3161,7 @@ function selectMatchBanter(winner,reason){
 // entirely — a ball simply sitting in-flow inside a normal slot doesn't need its position synced
 // to anything, which is a smaller, more robust thing than needing to keep that in sync at all.
 function play(){ updateMatchClock();const sw=!!st.displaySwapped;const leftName=sw?st.p2:st.p1,rightName=sw?st.p1:st.p2,leftScore=sw?st.score2:st.score1,rightScore=sw?st.score1:st.score2;$('#p1Name').textContent=leftName;$('#p2Name').textContent=rightName;$('#p1Score').textContent=leftScore;$('#p2Score').textContent=rightScore;$('#raceValue').textContent=st.race;$('#frameValue').textContent=Math.min(st.score1+st.score2+1,st.best)+' OF '+st.best;const tb=$('#matchTitleBall');tb.className='titleBall b'+st.game;tb.textContent=st.game;const tb2=$('#matchTitleBall2');if(tb2){tb2.className='titleBall b'+st.game;tb2.textContent=st.game;}const breakerOnLeft=(st.breaker===1)!==sw;$('#breakerText').textContent='';const cue=$('#breakerCue');const cleanArrowHTML='<span id="breakerArrow" class="breakerArrow" style="visibility:hidden">◀</span>';if(st.justPlay&&st.score1===0&&st.score2===0){cue.className='breaker playerBreakerBall';cue.style.display='none';cue.innerHTML=cleanArrowHTML;}else{cue.className='breaker playerBreakerBall';cue.style.display='';cue.innerHTML=cleanArrowHTML;const targetSlot=breakerOnLeft?$('#p1BreakerSlot'):$('#p2BreakerSlot');if(targetSlot&&cue.parentElement!==targetSlot){cue.style.position='';cue.style.top='';cue.style.left='';cue.style.marginTop='';cue.style.transform='';targetSlot.appendChild(cue);}}const hh=st.score1===st.race-1&&st.score2===st.race-1;const h1=hh?'HILL-HILL MATCH':(st.score1===st.race-1?'ON THE HILL':'');const h2=hh?'HILL-HILL MATCH':(st.score2===st.race-1?'ON THE HILL':'');$('#p1Hill').textContent=sw?h2:h1;$('#p2Hill').textContent=sw?h1:h2;{const lz=$('#leftZone'),rz=$('#rightZone');if(lz)lz.classList.toggle('onHill',!!(sw?h2:h1));if(rz)rz.classList.toggle('onHill',!!(sw?h1:h2));}}
-function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs}}function restore(s){try{matchSnaps.length=Math.min(matchSnaps.length,s.score1+s.score2);}catch(_){}st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
+function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs}}function restore(s){try{matchSnaps.length=Math.min(matchSnaps.length,s.score1+s.score2);persistMatchSoon();}catch(_){}st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1000)}
 function add(p){
   if(st.screen!=='play') return;
@@ -3326,6 +3326,8 @@ function finishMatch(p,reason='score'){
   $('#winnerFrames').textContent=reason==='concede'
     ? 'WINNER BY CONCESSION • '+loser+' CONCEDED'
     : 'Won in '+(ws+ls)+' Frames';
+  finishInfo={winnerName:w,winnerScore:ws+' - '+ls,winnerMeta:$('#winnerMeta').textContent,winnerFrames:$('#winnerFrames').textContent};
+  persistMatchNow();
   showWinnerBanter('');
   show('winner');
   // Replay the star-burst/ball-pop every time a match finishes, not just the first time —
@@ -4208,35 +4210,41 @@ function captureSnap(){
   const cue=document.querySelector('#breakerCue');
   if(cue&&cue.style.display!=='none'&&cue.closest('.playerBreakerSlot')){const r=cue.getBoundingClientRect();if(r.width)snapBall(ctx,cx(r),cy(r),r.width/2*k,false);}
   matchSnaps.push({url:cv.toDataURL('image/jpeg',.9)});
+  if(!currentMatchId) currentMatchId=Date.now();
+  persistMatchSoon();
 }
 function loadSnapImage(url){return new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=url;});}
-function drawClosingCard(ctx){
+function drawClosingCard(ctx,meta){
+  meta=meta||currentMatchMeta();
   const app=document.querySelector('.app'),A=app.getBoundingClientRect(),k=SNAP_W/A.width;
   drawBackdrop(ctx,k,A,true);
   const mid=SNAP_W/2,u=SNAP_H/100,F='Arial,Helvetica,sans-serif';
   snapText(ctx,'★ WINNER! ★',mid,17*u,'900 '+(9*u)+'px '+F,'#f2c44d',{glow:'rgba(242,196,77,.7)',blur:20});
-  const name=($('#winnerName')||{}).textContent||'';
+  const name=meta.winnerName||'';
   ctx.save();ctx.font='900 '+(7.6*u)+'px '+F;const w=ctx.measureText(name).width+4*u;ctx.fillStyle='rgba(8,14,14,.92)';ctx.strokeStyle='#e5484d';ctx.lineWidth=2;
   ctx.beginPath();ctx.roundRect?ctx.roundRect(mid-w/2,26*u,w,10*u,2*u):ctx.rect(mid-w/2,26*u,w,10*u);ctx.fill();ctx.stroke();ctx.restore();
   snapText(ctx,name,mid,31.2*u,'900 '+(7.6*u)+'px '+F,'#fff');
-  snapText(ctx,($('#winnerScore')||{}).textContent||'',mid,47*u,'900 '+(9*u)+'px '+F,'#f2c44d',{ls:(u)+'px'});
+  snapText(ctx,meta.winnerScore||'',mid,47*u,'900 '+(9*u)+'px '+F,'#f2c44d',{ls:(u)+'px'});
   snapBall(ctx,mid,63*u,5.5*u,true);
-  snapText(ctx,($('#winnerMeta')||{}).textContent||'',mid,76*u,'800 '+(2.9*u)+'px '+F,'#fff');
-  snapText(ctx,($('#winnerFrames')||{}).textContent||'',mid,81.5*u,'800 '+(2.9*u)+'px '+F,'#fff');
+  snapText(ctx,meta.winnerMeta||'',mid,76*u,'800 '+(2.9*u)+'px '+F,'#fff');
+  snapText(ctx,meta.winnerFrames||'',mid,81.5*u,'800 '+(2.9*u)+'px '+F,'#fff');
 }
 let movieBusy=false;
-async function makeMovie(){
+async function makeMovie(saved){
   if(movieBusy) return;
-  if(!matchSnaps.length){toast('No frame pictures were taken for this match.');return;}
+  // saved = a saved match from the phone's storage; no rec = the match that just finished
+  const srcSnaps=saved?saved.snaps.map(u=>({url:u})):matchSnaps;
+  const meta=saved||currentMatchMeta();
+  if(!srcSnaps.length){toast('No frame pictures were taken for this match.');return;}
   movieBusy=true;
   const ov=$('#movieOverlay'),cvHost=$('#movieCanvasHost'),status=$('#movieStatus'),bar=$('#movieBar'),actions=$('#movieActions'),vidHost=$('#movieVideoHost');
   vidHost.innerHTML='';actions.style.display='none';cvHost.style.display='block';$('#movieCancel').style.display='';
   ov.classList.add('show');status.textContent='Getting the frames ready…';bar.style.width='0%';
   const cv=document.createElement('canvas');cv.width=SNAP_W;cv.height=SNAP_H;cvHost.innerHTML='';cvHost.appendChild(cv);
   const ctx=cv.getContext('2d');
-  const imgs=(await Promise.all(matchSnaps.map(m=>loadSnapImage(m.url)))).filter(Boolean);
-  const closing=document.createElement('canvas');closing.width=SNAP_W;closing.height=SNAP_H;drawClosingCard(closing.getContext('2d'));
-  const slides=imgs.concat([closing]);
+  const imgs=(await Promise.all(srcSnaps.map(m=>loadSnapImage(m.url)))).filter(Boolean);
+  const closing=document.createElement('canvas');closing.width=SNAP_W;closing.height=SNAP_H;drawClosingCard(closing.getContext('2d'),meta);
+  const slides=meta.done?imgs.concat([closing]):imgs;
   const n=imgs.length;
   const base=window.__rmMovieFrameMs||(n<=14?2500:(n<=24?2000:1500));
   const durs=slides.map((_,i)=>i===slides.length-1?Math.max(base*1.6,base+1000):base);
@@ -4271,7 +4279,7 @@ async function makeMovie(){
   if(cancelled||!blob||!blob.size){ov.classList.remove('show');return;}
   const ext=blob.type.indexOf('mp4')>-1?'mp4':'webm';
   const url=URL.createObjectURL(blob);
-  const fname='RackMate_'+((st.p1||'P1')+'_v_'+(st.p2||'P2')).replace(/[^A-Za-z0-9_]+/g,'')+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
+  const fname='RackMate_'+((meta.p1||'P1')+'_v_'+(meta.p2||'P2')).replace(/[^A-Za-z0-9_]+/g,'')+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
   cvHost.style.display='none';$('#movieCancel').style.display='none';
   vidHost.innerHTML='<video controls autoplay playsinline loop src="'+url+'"></video>';
   status.textContent='Your match movie is ready.';bar.style.width='100%';actions.style.display='flex';
@@ -4286,8 +4294,68 @@ async function makeMovie(){
 (function(){
   // The overlay and button live in HTML inside hidden screen sections; move them out to where they can show.
   const ovl=$('#movieOverlay'); if(ovl) document.body.appendChild(ovl);
-  const b=$('#movieBtn'); if(b){ const ap=document.querySelector('.app'); if(ap) ap.appendChild(b); b.onclick=makeMovie; }
+  const b=$('#movieBtn'); if(b){ const ap=document.querySelector('.app'); if(ap) ap.appendChild(b); b.onclick=()=>makeMovie(); }
   preloadSnapAssets();
+})();
+
+// ----- v3.36: keep match pictures on the phone (browser storage / IndexedDB) -----
+let currentMatchId=0, finishInfo=null, persistTimer=null, savedMatches=[];
+function currentMatchMeta(){
+  const fi=finishInfo||{};
+  return {p1:st.p1,p2:st.p2,done:!!finishInfo,winnerName:fi.winnerName||'',winnerScore:fi.winnerScore||'',winnerMeta:fi.winnerMeta||'',winnerFrames:fi.winnerFrames||''};
+}
+function rmDB(){return new Promise((res,rej)=>{try{const r=indexedDB.open('rackmate-matches',1);r.onupgradeneeded=()=>r.result.createObjectStore('matches',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
+async function dbDo(mode,fn){const db=await rmDB();return new Promise((res,rej)=>{const tx=db.transaction('matches',mode);const store=tx.objectStore('matches');const rq=fn(store);tx.oncomplete=()=>{db.close();res(rq&&rq.result);};tx.onerror=()=>{db.close();rej(tx.error);};});}
+async function refreshSavedMatches(){
+  try{
+    const all=(await dbDo('readonly',s=>s.getAll()))||[];
+    all.sort((a,b)=>b.when-a.when);
+    // keep only the 5 most recent matches
+    for(const old of all.slice(5)) await dbDo('readwrite',s=>s.delete(old.id));
+    savedMatches=all.slice(0,5);
+  }catch(_){savedMatches=[];}
+  const b=$('#savedMoviesBtn'); if(b){b.classList.toggle('has',savedMatches.length>0);const bd=b.querySelector('.cnt');if(bd)bd.textContent=savedMatches.length;}
+}
+function persistMatchNow(){
+  clearTimeout(persistTimer);
+  if(!currentMatchId) return;
+  const id=currentMatchId;
+  if(!matchSnaps.length){dbDo('readwrite',s=>s.delete(id)).then(refreshSavedMatches).catch(()=>{});return;}
+  const rec=Object.assign({id:id,when:id,game:st.game,race:st.race,snaps:matchSnaps.map(m=>m.url)},currentMatchMeta());
+  dbDo('readwrite',s=>s.put(rec)).then(refreshSavedMatches).catch(()=>{});
+}
+function persistMatchSoon(){clearTimeout(persistTimer);persistTimer=setTimeout(persistMatchNow,300);}
+function savedMatchLabel(r){
+  const d=new Date(r.when);
+  const when=d.toLocaleString([], {weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  return {title:(r.p1||'Player 1')+' v '+(r.p2||'Player 2'),sub:when+' • '+(r.game||8)+'-BALL • '+r.snaps.length+' frame'+(r.snaps.length===1?'':'s')+' • '+(r.done?(r.winnerName+' won '+r.winnerScore):'unfinished')};
+}
+function openSavedMatches(){
+  const ov=$('#matchesOverlay'),list=$('#matchesList');
+  list.innerHTML='';
+  if(!savedMatches.length){list.innerHTML='<div class="mRowSub">No saved matches yet.</div>';}
+  savedMatches.forEach(r=>{
+    const l=savedMatchLabel(r);
+    const row=document.createElement('div');row.className='mRow';
+    row.innerHTML='<div class="mInfo"><div class="mTitle"></div><div class="mRowSub"></div></div><button class="choice active mGo" type="button">MOVIE</button><button class="choice mDel" type="button">DELETE</button>';
+    row.querySelector('.mTitle').textContent=l.title;row.querySelector('.mRowSub').textContent=l.sub;
+    row.querySelector('.mGo').onclick=()=>{ov.classList.remove('show');makeMovie(r);};
+    const del=row.querySelector('.mDel');let armed=false;
+    del.onclick=async()=>{ if(!armed){armed=true;del.textContent='SURE?';setTimeout(()=>{armed=false;del.textContent='DELETE';},3000);return;}
+      try{await dbDo('readwrite',s=>s.delete(r.id));}catch(_){} await refreshSavedMatches(); openSavedMatches(); };
+    list.appendChild(row);
+  });
+  ov.classList.add('show');
+}
+(function(){
+  document.body.insertAdjacentHTML('beforeend','<div id="matchesOverlay" class="movieOverlay"><div class="movieCard"><div class="movieTitle">SAVED MATCHES</div><div id="matchesList" class="matchesList"></div><div class="movieBtns"><button id="matchesClose" class="choice" type="button">CLOSE</button></div></div></div>');
+  $('#matchesClose').onclick=()=>$('#matchesOverlay').classList.remove('show');
+  const ap=document.querySelector('.app');
+  const b=document.createElement('button');b.id='savedMoviesBtn';b.className='savedMoviesBtn';b.type='button';b.title='Saved match movies';b.setAttribute('aria-label','Saved match movies');
+  b.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="13" width="26" height="22" rx="4" fill="none" stroke="#f2c44d" stroke-width="3"/><path d="M33 21l10-6v18l-10-6z" fill="none" stroke="#f2c44d" stroke-width="3" stroke-linejoin="round"/><path d="M15 19.5v9l8-4.5z" fill="#f2c44d"/></svg><span class="cnt">0</span>';
+  b.onclick=openSavedMatches; if(ap) ap.appendChild(b);
+  try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(_){}
+  refreshSavedMatches();
 })();
 window.__rmSnaps=()=>matchSnaps;
 // ===== end v3.32 MATCH MOVIE =====
@@ -5799,4 +5867,21 @@ body[data-screen="winner"] .movieBtn.has{display:flex}
 .movieBar{height:100%;width:0;background:#f2c44d}
 .movieStatus{font-size:min(1.9vw,3.6vh);font-weight:700}
 .movieBtns{display:flex;gap:2vw}
+</style>
+
+<style id="rackmate-v336-saved-matches">
+/* v3.36 — saved matches: a small movie button on the Setup screen (only once a match has been
+   saved on the phone) and the list it opens. Sits where End Match sits during play. */
+.savedMoviesBtn{display:none;position:absolute;z-index:30;right:1.25%;bottom:3.29%;width:min(5.5cqw,11cqh);height:min(5.5cqw,11cqh);border-radius:50%;
+  border:2px solid #f2c44d;background:rgba(0,0,0,.5);box-shadow:0 0 12px rgba(242,196,77,.35),0 4px 12px rgba(0,0,0,.5);
+  align-items:center;justify-content:center;padding:0;cursor:pointer;color:#f2c44d;font-family:Arial,Helvetica,sans-serif}
+.savedMoviesBtn svg{width:52%;height:52%}
+.savedMoviesBtn .cnt{position:absolute;right:-4%;top:-4%;min-width:30%;height:30%;border-radius:50%;background:#f2c44d;color:#111;font-weight:900;font-size:min(1.5cqw,3cqh);display:grid;place-items:center;line-height:1}
+body[data-screen="setup"] .savedMoviesBtn.has{display:flex}
+.matchesList{width:100%;max-height:62vh;overflow:auto;display:flex;flex-direction:column;gap:1.2vh}
+.mRow{display:flex;align-items:center;gap:1.4vw;background:rgba(255,255,255,.07);border:1px solid rgba(242,196,77,.35);border-radius:12px;padding:1.2vh 1.4vw}
+.mInfo{flex:1;min-width:0}
+.mTitle{font-weight:900;font-size:min(2.2vw,4.2vh);color:#fff}
+.mRowSub{font-size:min(1.6vw,3vh);color:#ddd}
+.mRow .choice{flex:none}
 </style>
