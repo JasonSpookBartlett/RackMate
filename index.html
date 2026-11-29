@@ -1722,7 +1722,7 @@ html,body{background:#050506}
 <section id="playScreen" class="screen">
 <div class="play"><div class="side left" id="leftZone"><div id="p1Name" class="pname">Player 1</div><div id="p1Score" class="score">0</div><div id="p1BreakerSlot" class="playerBreakerSlot"></div><div id="p1Hill" class="hill"></div></div>
 
-<div class="centre"><div class="centreStack"><div class="centreItem"><span class="centreLabel">MATCH TIME</span><b id="matchTimeCentre">00:00:00</b></div><div class="centreGroup"><div class="centreItem"><span class="centreLabel">RACE TO</span><b id="raceValue">7</b></div><div class="centreItem"><span class="centreLabel">FRAME</span><b id="frameValue">1 OF 13</b></div></div><div class="centreGroup"><div class="centreItem"><span class="centreLabel">FRAME TIME</span><b id="thisFrameDisplay">00:00</b></div><div class="centreItem"><span class="centreLabel">AVG FRAME</span><b id="avgFrameDisplay">00:00</b></div><div class="centreItem"><span class="centreLabel">LAST FRAME</span><b id="lastFrameDisplay">00:00</b></div></div></div><div id="breakerCue" class="breaker breakerCueBall bp1"><span id="breakerArrow" class="breakerArrow">◀</span></div><div id="breakerText" class="breakerText">Player 1 BREAKS</div><span id="matchTimeDisplay" style="display:none">00:00:00</span></div>
+<div class="centre"><div class="centreStack"><div class="centreItem"><span class="centreLabel">MATCH TIME</span><b id="matchTimeCentre">00:00:00</b></div><div class="centreGroup"><div class="centreItem"><span class="centreLabel">RACE TO</span><b id="raceValue">7</b></div><div class="centreItem"><span class="centreLabel">FRAME</span><b id="frameValue">1 OF 13</b></div></div><div class="centreGroup"><div class="centreItem"><span id="thisFrameLabel" class="centreLabel">FRAME TIME</span><b id="thisFrameDisplay">00:00</b></div><div class="centreItem"><span class="centreLabel">AVG FRAME</span><b id="avgFrameDisplay">00:00</b></div><div class="centreItem"><span class="centreLabel">LAST FRAME</span><b id="lastFrameDisplay">00:00</b></div></div></div><div id="breakerCue" class="breaker breakerCueBall bp1"><span id="breakerArrow" class="breakerArrow">◀</span></div><div id="breakerText" class="breakerText">Player 1 BREAKS</div><span id="matchTimeDisplay" style="display:none">00:00:00</span></div>
 <div class="side rightSide" id="rightZone"><div id="p2Name" class="pname">Player 2</div><div id="p2Score" class="score">0</div><div id="p2BreakerSlot" class="playerBreakerSlot"></div><div id="p2Hill" class="hill"></div></div></div>
 
 <div class="floorTiming"><div class="floorTime"><span>MATCH TIME</span><b id="matchTimeFloor">00:00:00</b></div><button id="pauseBtn" class="floorPause" type="button" aria-label="Pause match">⏸</button><div class="floorTime"><span>AVG. FRAME TIME</span><b id="avgFrameFloor">00:00</b></div></div><div class="bottom legacyBottom"><button id="undoBtn">↶ UNDO</button><button id="editBtn">⚙ EDIT MATCH SETTINGS</button></div><div id="pauseVeil" class="pauseVeil"><div class="pauseVeilContent"><button type="button" id="bigResumeBtn" class="bigResumeBtn" title="Resume match" aria-label="Resume match"><img src="./assets/icons/play-icon.svg" class="iconImg" alt="" draggable="false"></button><div id="pauseVeilText">MATCH PAUSED</div><div id="pauseVeilSubtext"></div></div></div>
@@ -1755,6 +1755,7 @@ html,body{background:#050506}
     </div>
     <div id="winnerMeta" class="winnerMeta"></div>
     <div id="winnerFrames" class="winnerFrames"></div>
+    <div id="winnerRack" class="winnerRack"></div>
     <div id="winnerBanter" class="winnerBanterPretty"></div>
   </div>
   <div class="winnerActions">
@@ -1928,10 +1929,10 @@ html,body{background:#050506}
 
 <div id="modalWrap" class="modalWrap"><div class="modal"><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="modalActions"><button class="choice" id="modalCancel">CANCEL</button><button class="choice active" id="modalSave">SAVE</button></div></div></div>
 <div id="banterBubble" class="banterBubble" role="status" aria-live="polite"></div>
-<div class="version">BETA v3.36</div>
+<div class="version">BETA v3.38</div>
 </div></div></div>
 <script>
-const RACKMATE_VERSION='3.36';
+const RACKMATE_VERSION='3.38';
 function applyRackMateVersion(){
   document.title='RackMate BETA v'+RACKMATE_VERSION;
   document.querySelectorAll('[data-rackmate-version]').forEach(el=>el.textContent=`v${RACKMATE_VERSION}`);
@@ -2122,9 +2123,35 @@ function elapsedActiveMs(){
 function elapsedFrameMs(){
   if(!st.frameStartedAt) return 0;
   if(st.matchEndedAt) return st.finalFrameMs||0;
+  if(st.racking) return 0;   // v3.38: the frame clock only runs from the break, not while racking up
   const now=Date.now();
   const activePause=st.paused&&st.pausedAt ? Math.max(0,now-st.pausedAt) : 0;
   return Math.max(0,now-st.frameStartedAt-st.framePausedMs-activePause);
+}
+// v3.38: time spent racking / yarning between a frame ending and the breaker tapping to start the
+// next one. framePausedMs doubles as 'paused during this phase', so a paused match isn't procrastination.
+function elapsedRackMs(){
+  if(!st.racking||!st.rackStartedAt) return 0;
+  const now=Date.now();
+  const activePause=st.paused&&st.pausedAt ? Math.max(0,now-st.pausedAt) : 0;
+  return Math.max(0,now-st.rackStartedAt-st.framePausedMs-activePause);
+}
+function beginRacking(){
+  st.racking=true;st.rackStartedAt=Date.now();st.frameStartedAt=st.rackStartedAt;st.framePausedMs=0;
+  st.curRackMs=0;st.curRackTapped=false;st.rackNudgeAt=3*60000;
+}
+// Breaker taps the cue ball: racking ends, frame clock starts again from 00:00.
+function startFrameTimer(){
+  if(!st.racking||st.screen!=='play'||st.matchEndedAt) return;
+  if(st.paused){showBanter("Mate, you paused the bloody match!");return;}
+  if(st.lagAssign||$('#coinLayer').classList.contains('show')) return;
+  const ms=elapsedRackMs();
+  st.rackTotalMs=(st.rackTotalMs||0)+ms;st.rackCount=(st.rackCount||0)+1;
+  st.curRackMs=ms;st.curRackTapped=true;
+  st.racking=false;st.frameStartedAt=Date.now();st.framePausedMs=0;
+  resetLiveBanterClock();
+  haptic(18);
+  updateMatchClock();
 }
 function updatePauseUI(){
   const b=$('#pauseBtn'),ps=$('#pausedStatus');
@@ -2156,11 +2183,14 @@ function updateMatchClock(){
   // (accumulated in add(), only when a frame actually ends) divided by frames completed — never
   // the live match clock — so it stays perfectly still while the current frame is still being
   // played, and only moves at the instant a frame actually finishes.
-  const avgDivisor=Math.max(1,completed);
+  const timed=st.timedFrames||0;   // v3.38: only frames that were actually timed from a break tap
   if(mt) mt.textContent=formatClock(elapsed,true);
-  if(tf) tf.textContent=formatClock(thisFrameMs,false);
-  if(lf) lf.textContent=completed?formatClock(st.lastFrameMs,false):'00:00';
-  if(aft) aft.textContent=st.matchStartedAt?formatClock(completed?st.completedFramesMs/avgDivisor:thisFrameMs,false):'00:00';
+  const racking=!!st.racking&&!st.matchEndedAt;
+  if(tf) tf.textContent=formatClock(racking?elapsedRackMs():thisFrameMs,false);
+  {const tl=$('#thisFrameLabel');if(tl){tl.textContent=racking?'RACKING':'FRAME TIME';const ci=tl.parentElement;if(ci)ci.classList.toggle('racking',racking);}}
+  {const ps=$('#playScreen');if(ps)ps.classList.toggle('racking',racking&&!st.paused);}
+  if(lf) lf.textContent=completed?(st.lastFrameNA?'--:--':formatClock(st.lastFrameMs,false)):'00:00';
+  if(aft) aft.textContent=st.matchStartedAt?formatClock(timed?st.completedFramesMs/timed:thisFrameMs,false):'00:00';
   if(st.screen==='play'){const tmt=$('#matchTimeCentre'); if(tmt) tmt.textContent=formatClock(elapsed,true);}
   updatePauseUI();
 }
@@ -2172,6 +2202,8 @@ function startMatchClock(){
     st.framePausedMs=0;
     st.paused=false;
     st.pausedAt=0;
+    // v3.38: the first frame also waits for the breaker's tap (Just Play has no breaker to tap yet)
+    if(st.justPlay){st.racking=false;}else{beginRacking();}
   }
   if(!st.frameStartedAt) st.frameStartedAt=Date.now();resetLiveBanterClock();
   st.matchEndedAt=0;st.finalFrameMs=0;
@@ -2283,7 +2315,7 @@ function stopMatchClock(){
       st.paused=false;
       st.pausedAt=0;
     }
-    st.finalFrameMs=st.frameStartedAt?Math.max(0,now-st.frameStartedAt-st.framePausedMs):0;
+    st.finalFrameMs=(st.frameStartedAt&&!st.racking)?Math.max(0,now-st.frameStartedAt-st.framePausedMs):0;st.racking=false;
     st.matchEndedAt=now;
   }
   if(matchClockTimer){clearInterval(matchClockTimer);matchClockTimer=null;}
@@ -2294,6 +2326,7 @@ function resetMatchClock(){
   if(matchClockTimer){clearInterval(matchClockTimer);matchClockTimer=null;}
   st.matchStartedAt=0;st.matchEndedAt=0;st.frameStartedAt=0;st.finalFrameMs=0;st.completedFramesMs=0;st.lastFrameMs=0;
   st.paused=false;st.pausedAt=0;st.totalPausedMs=0;st.framePausedMs=0;
+  st.racking=false;st.rackStartedAt=0;st.rackTotalMs=0;st.rackCount=0;st.timedFrames=0;st.lastFrameNA=false;st.curRackMs=0;st.curRackTapped=false;
   matchSnaps.length=0;currentMatchId=0;finishInfo=null;
   $('#pauseBtn').classList.remove('show');
   updateMatchClock();
@@ -2697,6 +2730,14 @@ const BANTER={
     "You survived the match and apparently won it too. Efficient was never the brief, was it?",
     "A quick game of pool they said, it’ll be fun they said….who am I again, please, somebody."
   ],
+  rackNudge: [
+    "The frame timer's waiting. So am I. Tap the cue ball when you're ready to break.",
+    "Racking takes a minute, not a lunch break. Tap the cue ball to start the frame.",
+    "Still yarning? The balls are racked. Tap the cue ball and break.",
+    "Frame clock is off, procrastination clock is on. Tap the cue ball.",
+    "Whenever you're ready. Seriously, tap the cue ball. Whenever.",
+    "That rack has been sitting there a while. Tap the cue ball and get on with it.",
+  ],
   liveTable: [
     "Stop chalking the cue and take the shot!",
     "I know there’s no shot clock, but come on!",
@@ -3042,6 +3083,11 @@ function liveBanterThresholds(){
   return {first,second};
 }
 function maybeLiveTableBanter(){
+  if(st.screen==='play'&&st.racking&&!st.paused&&!st.matchEndedAt&&appSettings.banter){
+    const rm=elapsedRackMs();
+    if(rm>=(st.rackNudgeAt||3*60000)){st.rackNudgeAt=rm+4*60000;banter('rackNudge',{voiceChannel:'live'});}
+    return;
+  }
   if(st.screen!=='play'||st.paused||st.matchEndedAt||!st.frameStartedAt||!appSettings.banter) return;
   const t=liveBanterThresholds(), fm=elapsedFrameMs();
   let due=false;
@@ -3161,7 +3207,11 @@ function selectMatchBanter(winner,reason){
 // entirely — a ball simply sitting in-flow inside a normal slot doesn't need its position synced
 // to anything, which is a smaller, more robust thing than needing to keep that in sync at all.
 function play(){ updateMatchClock();const sw=!!st.displaySwapped;const leftName=sw?st.p2:st.p1,rightName=sw?st.p1:st.p2,leftScore=sw?st.score2:st.score1,rightScore=sw?st.score1:st.score2;$('#p1Name').textContent=leftName;$('#p2Name').textContent=rightName;$('#p1Score').textContent=leftScore;$('#p2Score').textContent=rightScore;$('#raceValue').textContent=st.race;$('#frameValue').textContent=Math.min(st.score1+st.score2+1,st.best)+' OF '+st.best;const tb=$('#matchTitleBall');tb.className='titleBall b'+st.game;tb.textContent=st.game;const tb2=$('#matchTitleBall2');if(tb2){tb2.className='titleBall b'+st.game;tb2.textContent=st.game;}const breakerOnLeft=(st.breaker===1)!==sw;$('#breakerText').textContent='';const cue=$('#breakerCue');const cleanArrowHTML='<span id="breakerArrow" class="breakerArrow" style="visibility:hidden">◀</span>';if(st.justPlay&&st.score1===0&&st.score2===0){cue.className='breaker playerBreakerBall';cue.style.display='none';cue.innerHTML=cleanArrowHTML;}else{cue.className='breaker playerBreakerBall';cue.style.display='';cue.innerHTML=cleanArrowHTML;const targetSlot=breakerOnLeft?$('#p1BreakerSlot'):$('#p2BreakerSlot');if(targetSlot&&cue.parentElement!==targetSlot){cue.style.position='';cue.style.top='';cue.style.left='';cue.style.marginTop='';cue.style.transform='';targetSlot.appendChild(cue);}}const hh=st.score1===st.race-1&&st.score2===st.race-1;const h1=hh?'HILL-HILL MATCH':(st.score1===st.race-1?'ON THE HILL':'');const h2=hh?'HILL-HILL MATCH':(st.score2===st.race-1?'ON THE HILL':'');$('#p1Hill').textContent=sw?h2:h1;$('#p2Hill').textContent=sw?h1:h2;{const lz=$('#leftZone'),rz=$('#rightZone');if(lz)lz.classList.toggle('onHill',!!(sw?h2:h1));if(rz)rz.classList.toggle('onHill',!!(sw?h1:h2));}}
-function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs}}function restore(s){try{matchSnaps.length=Math.min(matchSnaps.length,s.score1+s.score2);persistMatchSoon();}catch(_){}st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
+function snap(){return{score1:st.score1,score2:st.score2,breaker:st.breaker,history:[...st.history],justPlay:st.justPlay,openingBreakerEditable:st.openingBreakerEditable,lagAssign:st.lagAssign,matchStartedAt:st.matchStartedAt,matchEndedAt:st.matchEndedAt,frameStartedAt:st.frameStartedAt,finalFrameMs:st.finalFrameMs,completedFramesMs:st.completedFramesMs,lastFrameMs:st.lastFrameMs,paused:st.paused,pausedAt:st.pausedAt,totalPausedMs:st.totalPausedMs,framePausedMs:st.framePausedMs,rackTotalMs:st.rackTotalMs||0,rackCount:st.rackCount||0,timedFrames:st.timedFrames||0,lastFrameNA:!!st.lastFrameNA,curRackMs:st.curRackMs||0,curRackTapped:!!st.curRackTapped}}function restore(s){try{matchSnaps.length=Math.min(matchSnaps.length,s.score1+s.score2);persistMatchSoon();}catch(_){}st.score1=s.score1;st.score2=s.score2;st.breaker=s.breaker;st.history=[...s.history];st.justPlay=!!s.justPlay;st.openingBreakerEditable=!!s.openingBreakerEditable;st.lagAssign=!!s.lagAssign;st.matchStartedAt=s.matchStartedAt||st.matchStartedAt;st.matchEndedAt=s.matchEndedAt||0;st.frameStartedAt=s.frameStartedAt||st.frameStartedAt;st.finalFrameMs=s.finalFrameMs||0;st.completedFramesMs=s.completedFramesMs||0;st.lastFrameMs=s.lastFrameMs||0;st.paused=!!s.paused;st.pausedAt=s.pausedAt||0;st.totalPausedMs=s.totalPausedMs||0;st.framePausedMs=s.framePausedMs||0;
+  // v3.38: undo drops back into the racking state for that frame (its own rack time is taken back out)
+  st.rackTotalMs=Math.max(0,(s.rackTotalMs||0)-(s.curRackMs||0));st.rackCount=Math.max(0,(s.rackCount||0)-(s.curRackTapped?1:0));st.timedFrames=s.timedFrames||0;st.lastFrameNA=!!s.lastFrameNA;
+  if(st.matchStartedAt&&!st.matchEndedAt&&!(st.justPlay&&st.score1===0&&st.score2===0))beginRacking();else{st.racking=false;st.curRackMs=0;st.curRackTapped=false;}
+  if(st.screen==='play'&&st.matchStartedAt&&!st.matchEndedAt)startMatchClock();play()}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1000)}
 function add(p){
   if(st.screen!=='play') return;
@@ -3182,8 +3232,12 @@ function add(p){
   // of finished frames shouldn't move at all until another frame actually finishes, so this now
   // tracks the sum of completed frames' own durations directly, and that's the only thing
   // divided to get the average — never the live/still-running match clock.
-  st.lastFrameMs=elapsedFrameMs();
-  st.completedFramesMs+=st.lastFrameMs;
+  // v3.38: a frame scored without anyone tapping 'break' has no honest play time, so it is left out
+  // of the average (and its Last Frame shows --:--) rather than recording a made-up number.
+  const wasRacking=!!st.racking;
+  st.lastFrameNA=wasRacking;
+  st.lastFrameMs=wasRacking?0:elapsedFrameMs();
+  if(!wasRacking){st.completedFramesMs+=st.lastFrameMs;st.timedFrames=(st.timedFrames||0)+1;}
   if(p===1) st.score1++; else st.score2++;
   haptic(20);sound('score');
 
@@ -3203,6 +3257,7 @@ function add(p){
   }
   st.frameStartedAt=Date.now();resetLiveBanterClock();
   st.framePausedMs=0;
+  beginRacking();   // v3.38: frame clock stops, racking clock starts, until the breaker taps the cue ball
   play();
   try{captureSnap();}catch(e){}
   banter(selectFrameBanter(before,p));
@@ -3321,12 +3376,25 @@ function finishMatch(p,reason='score'){
   $('#winnerScore').textContent=ws+' - '+ls;
   const finalFrames=ws+ls;
   const finalElapsed=elapsedMatchMs();
-  const finalAft=finalFrames?formatClock((st.completedFramesMs||0)/finalFrames,false):'--:--';
+  const finalAft=st.timedFrames?formatClock((st.completedFramesMs||0)/st.timedFrames,false):'--:--';
   $('#winnerMeta').textContent=st.game+'-BALL • RACE TO '+st.race+' • BEST OF '+st.best+' • MT '+formatClock(finalElapsed,true)+' • AFT '+finalAft;
   $('#winnerFrames').textContent=reason==='concede'
     ? 'WINNER BY CONCESSION • '+loser+' CONCEDED'
     : 'Won in '+(ws+ls)+' Frames';
-  finishInfo={winnerName:w,winnerScore:ws+' - '+ls,winnerMeta:$('#winnerMeta').textContent,winnerFrames:$('#winnerFrames').textContent};
+  {
+    const wr=$('#winnerRack');let rackTxt='';
+    if(wr){
+      if(st.rackCount>0){
+        const avg=st.rackTotalMs/st.rackCount;
+        rackTxt='PROCRASTINATION: '+formatClock(st.rackTotalMs,false)+' total • '+formatClock(avg,false)+' avg';
+        const tag=avg<60000?'Efficient. Suspiciously efficient.':(avg<150000?'A respectable amount of faffing.':(avg<240000?'Plenty of yarning between frames.':'More chat than pool, that.'));
+        wr.innerHTML='<b>'+rackTxt+'</b><small>'+tag+'</small>';
+        rackTxt+=' — '+tag;
+      }else wr.textContent='';
+    }
+    st.rackSummaryText=rackTxt;
+  }
+  finishInfo={winnerName:w,winnerScore:ws+' - '+ls,winnerMeta:$('#winnerMeta').textContent,winnerFrames:$('#winnerFrames').textContent,winnerRack:st.rackSummaryText||''};
   persistMatchNow();
   showWinnerBanter('');
   show('winner');
@@ -3597,6 +3665,17 @@ breakerCue.addEventListener('pointercancel',()=>{
   }
 });
 
+// v3.38: tapping the breaker's cue ball (or the space around it) starts the frame timer
+document.querySelectorAll('.playerBreakerSlot').forEach(slot=>{
+  let dx=0,dy=0;
+  slot.addEventListener('pointerdown',e=>{dx=e.clientX;dy=e.clientY;},true);
+  slot.addEventListener('click',e=>{
+    // a swipe that happens to start on the cue ball, or a tap right after scoring, must not count as 'break'
+    if(Math.hypot(e.clientX-dx,e.clientY-dy)>12) return;
+    if(Date.now()-(st.rackStartedAt||0)<700) return;
+    if(st.racking) startFrameTimer();
+  });
+});
 $('#undoBtn').onclick=()=>{if(st.paused){showBanter("Mate, you paused the bloody match!");return;}const e=st.history.at(-1);if(e){restore(e.before);haptic(12);sound('undo');banter('undo');}else banter('pointlessUndo');};
 function openMatchMenu(){
   const restoreCancel=()=>{$('#modalCancel').style.display='inline-block';};
@@ -4228,6 +4307,7 @@ function drawClosingCard(ctx,meta){
   snapBall(ctx,mid,63*u,5.5*u,true);
   snapText(ctx,meta.winnerMeta||'',mid,76*u,'800 '+(2.9*u)+'px '+F,'#fff');
   snapText(ctx,meta.winnerFrames||'',mid,81.5*u,'800 '+(2.9*u)+'px '+F,'#fff');
+  if(meta.winnerRack) snapText(ctx,meta.winnerRack,mid,87*u,'800 '+(2.5*u)+'px '+F,'#ff9f43');
 }
 let movieBusy=false;
 async function makeMovie(saved){
@@ -4302,7 +4382,7 @@ async function makeMovie(saved){
 let currentMatchId=0, finishInfo=null, persistTimer=null, savedMatches=[];
 function currentMatchMeta(){
   const fi=finishInfo||{};
-  return {p1:st.p1,p2:st.p2,done:!!finishInfo,winnerName:fi.winnerName||'',winnerScore:fi.winnerScore||'',winnerMeta:fi.winnerMeta||'',winnerFrames:fi.winnerFrames||''};
+  return {p1:st.p1,p2:st.p2,done:!!finishInfo,winnerName:fi.winnerName||'',winnerScore:fi.winnerScore||'',winnerMeta:fi.winnerMeta||'',winnerFrames:fi.winnerFrames||'',winnerRack:fi.winnerRack||''};
 }
 function rmDB(){return new Promise((res,rej)=>{try{const r=indexedDB.open('rackmate-matches',1);r.onupgradeneeded=()=>r.result.createObjectStore('matches',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 async function dbDo(mode,fn){const db=await rmDB();return new Promise((res,rej)=>{const tx=db.transaction('matches',mode);const store=tx.objectStore('matches');const rq=fn(store);tx.oncomplete=()=>{db.close();res(rq&&rq.result);};tx.onerror=()=>{db.close();rej(tx.error);};});}
@@ -4337,9 +4417,10 @@ function openSavedMatches(){
   savedMatches.forEach(r=>{
     const l=savedMatchLabel(r);
     const row=document.createElement('div');row.className='mRow';
-    row.innerHTML='<div class="mInfo"><div class="mTitle"></div><div class="mRowSub"></div></div><button class="choice active mGo" type="button">MOVIE</button><button class="choice mDel" type="button">DELETE</button>';
+    row.innerHTML='<div class="mInfo"><div class="mTitle"></div><div class="mRowSub"></div></div><button class="choice mView" type="button">VIEW</button><button class="choice active mGo" type="button">MOVIE</button><button class="choice mDel" type="button">DELETE</button>';
     row.querySelector('.mTitle').textContent=l.title;row.querySelector('.mRowSub').textContent=l.sub;
     row.querySelector('.mGo').onclick=()=>{ov.classList.remove('show');makeMovie(r);};
+    row.querySelector('.mView').onclick=()=>{ov.classList.remove('show');openFrameViewer(r);};
     const del=row.querySelector('.mDel');let armed=false;
     del.onclick=async()=>{ if(!armed){armed=true;del.textContent='SURE?';setTimeout(()=>{armed=false;del.textContent='DELETE';},3000);return;}
       try{await dbDo('readwrite',s=>s.delete(r.id));}catch(_){} await refreshSavedMatches(); openSavedMatches(); };
@@ -4356,6 +4437,73 @@ function openSavedMatches(){
   b.onclick=openSavedMatches; if(ap) ap.appendChild(b);
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(_){}
   refreshSavedMatches();
+})();
+
+// ----- v3.37: frame viewer + saving the pictures as image files -----
+let fvRec=null,fvIdx=0;
+function fvName(i){return 'RackMate_'+((fvRec.p1||'P1')+'_v_'+(fvRec.p2||'P2')).replace(/[^A-Za-z0-9_]+/g,'')+'_'+new Date(fvRec.when).toISOString().slice(0,10)+'_frame'+String(i+1).padStart(2,'0')+'.jpg';}
+async function fvBlob(i){const r=await fetch(fvRec.snaps[i]);return r.blob();}
+function fvShow(){
+  const n=fvRec.snaps.length;
+  fvIdx=Math.max(0,Math.min(n-1,fvIdx));
+  $('#fvImg').src=fvRec.snaps[fvIdx];
+  $('#fvCount').textContent=(fvRec.p1||'Player 1')+' v '+(fvRec.p2||'Player 2')+'  •  after frame '+(fvIdx+1)+' of '+n;
+  $('#fvPrev').style.visibility=fvIdx>0?'visible':'hidden';
+  $('#fvNext').style.visibility=fvIdx<n-1?'visible':'hidden';
+}
+function openFrameViewer(r){fvRec=r;fvIdx=0;fvShow();$('#framesOverlay').classList.add('show');}
+let crcT=null;
+function crc32(u8){
+  if(!crcT){crcT=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?(0xEDB88320^(c>>>1)):(c>>>1);crcT[n]=c>>>0;}}
+  let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=crcT[(c^u8[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;
+}
+// Minimal ZIP writer ('stored', no compression — JPEGs don't compress anyway).
+function makeZip(files){
+  const enc=new TextEncoder(),parts=[],central=[];let off=0;
+  const d=new Date(),dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1)),dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate());
+  files.forEach(f=>{
+    const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(8,0,true);lh.setUint16(10,dt,true);lh.setUint16(12,dd,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,sz,true);lh.setUint32(22,sz,true);lh.setUint16(26,nm.length,true);lh.setUint16(28,0,true);
+    parts.push(new Uint8Array(lh.buffer),nm,f.data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(10,0,true);ch.setUint16(12,dt,true);ch.setUint16(14,dd,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,sz,true);ch.setUint32(24,sz,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer),nm);
+    off+=30+nm.length+sz;
+  });
+  let csz=0;central.forEach(c=>csz+=c.length);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,csz,true);end.setUint32(16,off,true);
+  return new Blob(parts.concat(central,[new Uint8Array(end.buffer)]),{type:'application/zip'});
+}
+function fvDownload(blob,name){const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}
+(function(){
+  document.body.insertAdjacentHTML('beforeend','<div id="framesOverlay" class="movieOverlay"><div class="movieCard"><div id="fvCount" class="movieStatus"></div><div class="fvStage"><button id="fvPrev" class="fvNav" type="button" aria-label="Previous frame">&#10094;</button><img id="fvImg" class="fvImg" alt="" draggable="false"><button id="fvNext" class="fvNav" type="button" aria-label="Next frame">&#10095;</button></div><div id="fvMsg" class="mRowSub"></div><div class="movieBtns fvBtns"><button id="fvSaveOne" class="choice active" type="button">SAVE THIS PICTURE</button><button id="fvZip" class="choice" type="button">ALL AS ZIP</button><button id="fvShare" class="choice" type="button">SHARE ALL</button><button id="fvClose" class="choice" type="button">CLOSE</button></div></div></div>');
+  $('#fvPrev').onclick=()=>{fvIdx--;fvShow();};
+  $('#fvNext').onclick=()=>{fvIdx++;fvShow();};
+  $('#fvClose').onclick=()=>{$('#framesOverlay').classList.remove('show');$('#fvMsg').textContent='';};
+  // swipe left/right on the picture
+  let sx=null;const img=$('#fvImg');
+  img.addEventListener('pointerdown',e=>{sx=e.clientX;});
+  img.addEventListener('pointerup',e=>{if(sx==null)return;const dx=e.clientX-sx;sx=null;if(Math.abs(dx)>50){fvIdx+=dx<0?1:-1;fvShow();}});
+  img.addEventListener('pointercancel',()=>{sx=null;});
+  document.addEventListener('keydown',e=>{if(!$('#framesOverlay').classList.contains('show'))return;if(e.key==='ArrowRight'){fvIdx++;fvShow();}if(e.key==='ArrowLeft'){fvIdx--;fvShow();}});
+  $('#fvSaveOne').onclick=async()=>{fvDownload(await fvBlob(fvIdx),fvName(fvIdx));$('#fvMsg').textContent='Saved to your Downloads folder.';};
+  $('#fvZip').onclick=async()=>{
+    $('#fvMsg').textContent='Packing the pictures…';
+    const files=[];for(let i=0;i<fvRec.snaps.length;i++){files.push({name:fvName(i),data:new Uint8Array(await (await fvBlob(i)).arrayBuffer())});}
+    fvDownload(makeZip(files),fvName(0).replace(/_frame01\.jpg$/,'_pictures.zip'));
+    $('#fvMsg').textContent='Zip saved to your Downloads folder ('+files.length+' pictures).';
+  };
+  $('#fvShare').onclick=async()=>{
+    try{
+      const files=[];for(let i=0;i<fvRec.snaps.length;i++){files.push(new File([await fvBlob(i)],fvName(i),{type:'image/jpeg'}));}
+      if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:'RackMate match pictures'});}
+      else $('#fvMsg').textContent='Sharing pictures isn\'t supported here — use ALL AS ZIP instead.';
+    }catch(e){ if(e&&e.name!=='AbortError') $('#fvMsg').textContent='Couldn\'t open the share sheet — use ALL AS ZIP instead.'; }
+  };
 })();
 window.__rmSnaps=()=>matchSnaps;
 // ===== end v3.32 MATCH MOVIE =====
@@ -4736,7 +4884,6 @@ body{position:fixed!important;inset:0!important;display:block!important;}
 #helpBtn{left:calc(94.3% - min(3.65cqw,7.30cqh))!important;right:auto!important;}
 #settingsBtn{left:calc(94.3% - (2 * min(3.65cqw,7.30cqh)) - 0.40%)!important;right:auto!important;}
 </style>
-
 </html>
 <style id="rackmate-v212-setup-composition">
 /* RackMate v2.14 — SETUP UI ONLY. Physical shell/background are immutable v2.08. */
@@ -5884,4 +6031,26 @@ body[data-screen="setup"] .savedMoviesBtn.has{display:flex}
 .mTitle{font-weight:900;font-size:min(2.2vw,4.2vh);color:#fff}
 .mRowSub{font-size:min(1.6vw,3vh);color:#ddd}
 .mRow .choice{flex:none}
+</style>
+
+<style id="rackmate-v337-frame-viewer">
+.fvStage{display:flex;align-items:center;gap:1vw;width:100%;justify-content:center}
+.fvImg{max-width:78%;max-height:62vh;border-radius:10px;border:2px solid rgba(242,196,77,.55);box-shadow:0 0 30px rgba(0,0,0,.7);background:#000;touch-action:pan-y;user-select:none;-webkit-user-drag:none}
+.fvNav{flex:none;width:min(7vw,12vh);height:min(7vw,12vh);border-radius:50%;border:2px solid #f2c44d;background:rgba(0,0,0,.5);color:#f2c44d;font-size:min(3vw,5.5vh);cursor:pointer;padding:0;line-height:1}
+.fvBtns{flex-wrap:wrap;justify-content:center;gap:1.2vw}
+.mRow{flex-wrap:wrap}
+.mRow .choice{font-size:min(1.5vw,3vh)}
+</style>
+<style id="rackmate-v338-racking">
+/* v3.38: racking state — frame clock off, racking clock on, breaker taps the cue ball to start */
+.centreItem.racking .centreLabel,.centreItem.racking b{color:#ff9f43!important;text-shadow:0 0 10px rgba(255,159,67,.55)!important}
+@keyframes rmRackPulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 rgba(242,196,77,0))}50%{transform:scale(1.14);filter:drop-shadow(0 0 .9em rgba(242,196,77,.95))}}
+#playScreen.racking .playerBreakerSlot{cursor:pointer;pointer-events:auto}
+#playScreen.racking .playerBreakerSlot .breaker{animation:rmRackPulse 1.3s ease-in-out infinite}
+#playScreen.racking .playerBreakerSlot::after{content:"TAP TO BREAK";position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:.35em;white-space:nowrap;font:900 clamp(10px,1.7cqw,22px)/1 Arial,Helvetica,sans-serif;letter-spacing:.08em;color:#f2c44d;text-shadow:0 0 .6em rgba(242,196,77,.7),0 2px 3px #000;pointer-events:none}
+#playScreen.racking .playerBreakerSlot:not(:has(.breaker))::after,#playScreen.racking .playerBreakerSlot:not(:has(.breaker))::before{display:none!important}
+#playScreen.racking .playerBreakerSlot::before{content:"";position:absolute;left:-60%;right:-60%;top:-40%;bottom:-120%}
+.winnerRack{margin-top:.3em;text-align:center;color:#ff9f43;font-size:min(3.6cqw,2.7cqh);line-height:1.25}
+.winnerRack b{display:block;font-weight:900;letter-spacing:.04em}
+.winnerRack small{display:block;font-size:.8em;opacity:.9;color:#fff;font-weight:700}
 </style>
